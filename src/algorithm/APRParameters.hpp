@@ -31,6 +31,12 @@ public:
     float grad_th = 0;
     bool auto_parameters = false;
 
+    // sampling of the gradient and local intensity scale values used by auto_parameters (pixels above Ip_th):
+    //   0 - legacy:  up to 32*512*512 values with a constant step from the start of the image. When there are more
+    //                values than that, the end of the image may not be sampled. Default, as in earlier versions.
+    //   1 - uniform: up to 32*512*512 values spread evenly over all values
+    int auto_parameters_sampling = 0;
+
     // additional pipeline parameters
     bool reflect_bc_lis = true;
     bool check_input = false;
@@ -56,6 +62,7 @@ public:
         os << "sigma_th=" << obj.sigma_th << "\n";
         os << "sigma_th_max=" << obj.sigma_th_max << "\n";
         os << "auto_parameters=" << (obj.auto_parameters ? "true" : "false") << "\n";
+        os << "auto_parameters_sampling=" << obj.auto_parameters_sampling << "\n";
         os << "neighborhood_optimization=" << (obj.neighborhood_optimization ? "true" : "false") << "\n";
         os << "output_steps=" << (obj.output_steps ? "true" : "false") << "\n";
 

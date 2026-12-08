@@ -13,6 +13,21 @@
 #include <algorithm>
 #include <numeric>
 #include <cmath>
+#include <stdexcept>
+
+/// maximum number of gradient and local intensity scale values used to compute the thresholds
+static constexpr size_t AUTO_PARAMETERS_NUM_SAMPLES = (size_t)32*512*512; //arbitrary number.
+
+/**
+ * Index of the idx-th of num_samples values taken from num_values values (num_samples <= num_values)
+ *   sampling 0 (legacy):  constant step num_values / num_samples from the start, the end may not be reached
+ *   sampling 1 (uniform): spread evenly over all values (idx < 2^23, so the product does not overflow for
+ *                         any realistic image size)
+ */
+inline size_t autoParametersSampleIndex(size_t idx, size_t num_values, size_t num_samples, int sampling) {
+    if(sampling == 1) { return idx * num_values / num_samples; }
+    return idx * (num_values / num_samples);
+}
 
 template<typename T>
 void compute_means(const std::vector<T>& data, float threshold, float& mean_back, float& mean_fore) {
@@ -106,6 +121,10 @@ void autoParametersLiEntropy(APRParameters& par,
                              const float bspline_offset,
                              const bool verbose=false) {
 
+    if(par.auto_parameters_sampling != 0 && par.auto_parameters_sampling != 1) {
+        throw std::invalid_argument("APRParameters::auto_parameters_sampling must be 0 (legacy) or 1 (uniform)");
+    }
+
     std::vector<U> grad_subsampled;
     std::vector<T> lis_subsampled;
 
@@ -132,18 +151,25 @@ void autoParametersLiEntropy(APRParameters& par,
         grad_foreground.resize(num_foreground_pixels); //setting size to non-zero elements.
         lis_foreground.resize(num_foreground_pixels);
 
-        /// Then we uniformly subsample these signals, as we typically don't need all elements to compute the thresholds
-        const size_t num_elements = std::min((size_t)32*512*512, num_foreground_pixels); //arbitrary number.
-        const size_t delta = num_foreground_pixels / num_elements;
-        grad_subsampled.resize(num_elements);
-        lis_subsampled.resize(num_elements);
+        if(num_foreground_pixels == 0) {
+            /// No pixel above the intensity threshold: threshold_li returns 0 for empty input
+            std::cerr << "Warning: no pixels above the intensity threshold Ip_th were found, "
+                         "automatic parameter tuning sets sigma_th and grad_th to 0" << std::endl;
+        } else {
+            /// Then we subsample these signals, as we typically don't need all elements to compute the thresholds
+            const size_t num_elements = std::min(AUTO_PARAMETERS_NUM_SAMPLES, num_foreground_pixels);
+            const int sampling = par.auto_parameters_sampling;
+            grad_subsampled.resize(num_elements);
+            lis_subsampled.resize(num_elements);
 
 #ifdef HAVE_OPENMP
 #pragma omp parallel for default(shared)
 #endif
-        for(size_t idx = 0; idx < num_elements; ++idx) {
-            grad_subsampled[idx] = grad_foreground[idx*delta];
-            lis_subsampled[idx] = lis_foreground[idx*delta];
+            for(size_t idx = 0; idx < num_elements; ++idx) {
+                const size_t i = autoParametersSampleIndex(idx, num_foreground_pixels, num_elements, sampling);
+                grad_subsampled[idx] = grad_foreground[i];
+                lis_subsampled[idx] = lis_foreground[i];
+            }
         }
     }
 
